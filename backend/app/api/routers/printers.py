@@ -56,17 +56,9 @@ async def list_printers(request: Request):
     out = []
     for rec in registry.list():
         info = printer_info(request, rec)
-        adapter = registry.adapter(rec.id)
-        if adapter is not None:
-            state = adapter.latest_state()
-            info["status"] = {
-                "connected": adapter.connected,
-                "machineState": state.machine_state if state else "unknown",
-                "printState": state.print.state if state else "unknown",
-            }
-        else:
-            info["status"] = {"connected": False, "machineState": "unknown",
-                              "printState": "unknown"}
+        # Full PrinterStatus shape (same as GET /{id}) so polling clients and
+        # the dashboard render identically to the WebSocket path.
+        info["status"] = await build_status(request, rec.id)
         out.append(info)
     return out
 

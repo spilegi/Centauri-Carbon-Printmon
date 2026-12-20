@@ -105,8 +105,11 @@ class TestPrinterRegistry:
         assert rows[0]["id"] == info["id"]
         assert "status" in rows[0]
         assert rows[0]["status"]["connected"] is True
-        assert rows[0]["status"]["printState"] in ("idle", "printing", "paused",
-                                                    "unknown")
+        # Full PrinterStatus shape, same as GET /api/printers/{id}
+        assert rows[0]["status"]["print"]["state"] in ("idle", "printing",
+                                                        "paused", "unknown")
+        assert "monitoring" in rows[0]["status"]
+        assert "degraded" in rows[0]["status"]
 
     async def test_update_fields(self, auth_client):
         _, c, adapters = auth_client

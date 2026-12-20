@@ -29,7 +29,7 @@ describe('validateIp', () => {
 
 describe('validatePort', () => {
   it('accepts valid ports', () => {
-    expect(validatePort(8081)).toBeNull();
+    expect(validatePort(3030)).toBeNull();
     expect(validatePort(1)).toBeNull();
     expect(validatePort(65535)).toBeNull();
   });
@@ -51,7 +51,7 @@ describe('validatePrinterBasics', () => {
   });
 
   it('passes valid input', () => {
-    const errors = validatePrinterBasics({ name: 'Printer', ip: '192.168.1.5', port: 8081 });
+    const errors = validatePrinterBasics({ name: 'Printer', ip: '192.168.1.5', port: 3030 });
     expect(errors).toEqual({});
   });
 });

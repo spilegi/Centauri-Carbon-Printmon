@@ -22,7 +22,7 @@ export function AddPrinterModal({ onClose }: { onClose: () => void }) {
   const { refresh } = useLive();
   const [name, setName] = useState('');
   const [ip, setIp] = useState('');
-  const [port, setPort] = useState('8081');
+  const [port, setPort] = useState('3030');
   const [errors, setErrors] = useState<FieldErrors>({});
   const [busy, setBusy] = useState(false);
 

@@ -36,7 +36,7 @@ export function PrinterSettingsPage() {
 
   const [name, setName] = useState('');
   const [ip, setIp] = useState('');
-  const [port, setPort] = useState('8081');
+  const [port, setPort] = useState('3030');
   const [controlMode, setControlMode] = useState<CategoryMode>('monitor');
   const [monitorIntervalS, setMonitorIntervalS] = useState('30');
   const [cvIntervalS, setCvIntervalS] = useState('10');

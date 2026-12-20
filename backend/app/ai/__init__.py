@@ -1,0 +1,1 @@
+"""AI subsystem: OpenAI-compatible client, prompts, assistant."""

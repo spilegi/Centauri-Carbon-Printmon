@@ -1,0 +1,32 @@
+[Unit]
+Description=PrintGuard — self-hosted 3D printer monitoring
+Documentation=file:///opt/printguard/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=printguard
+Group=printguard
+WorkingDirectory=/opt/printguard/backend
+Environment=PRINTGUARD_DATA_DIR=/var/lib/printguard
+Environment=PRINTGUARD_STATIC_DIR=/opt/printguard/frontend/dist
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/printguard/backend/.venv/bin/python -m app.main
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+
+# --- hardening -------------------------------------------------------------
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=/var/lib/printguard
+ProtectKernelModules=true
+ProtectKernelTunables=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

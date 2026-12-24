@@ -19,8 +19,11 @@ import pytest
 from app.ai.client import (
     AIClient,
     AIUnavailable,
+    _has_image_parts,
     _is_transient,
+    _is_vision_error,
     _parse_json_object,
+    _strip_image_parts,
 )
 from app.db import Database
 
@@ -590,6 +593,116 @@ async def test_vision_test_http_and_malformed_errors(db):
         assert vt2["ok"] is False and vt2["detail"] == "malformed response"
     finally:
         srv.stop()
+
+
+# ---------------------------------------------------------------------------
+# vision-encoder degradation (server started without image support)
+# ---------------------------------------------------------------------------
+VISION_400 = ("this server was started without the vision encoder (run setup "
+              "again and choose 'vision'), so it cannot read images")
+
+IMAGE_MSG = [{"role": "user", "content": [
+    {"type": "text", "text": "CURRENT frame:"},
+    {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,AAAA"}},
+]}]
+
+
+async def test_chat_vision_unavailable_falls_back_to_text(db):
+    """A 400 'no vision encoder' must degrade to a text-only retry, not fail."""
+    srv = MockOpenAIServer(responses=[
+        {"status": 400, "error_message": VISION_400},
+        {"content": "text-only verdict"},
+    ])
+    srv.start()
+    try:
+        async with make_client(db, endpoint=srv.endpoint) as (ai, _):
+            res = await ai.chat(IMAGE_MSG)
+            h = await ai.health()
+        assert res["content"] == "text-only verdict"
+        assert len(srv.requests) == 2  # image rejected, then text-only retry
+        content = srv.requests[1]["messages"][-1]["content"]
+        assert isinstance(content, str)
+        assert "CURRENT frame:" in content
+        assert "image omitted" in content
+        assert ai._vision_unavailable is True
+        # health is OK again, flagged as text-only
+        assert h["ok"] is True and h.get("vision") is False
+    finally:
+        srv.stop()
+
+
+async def test_chat_vision_flag_skips_images_on_later_calls(db):
+    srv = MockOpenAIServer(responses=[
+        {"status": 400, "error_message": VISION_400},
+        {"content": "one"},
+        {"content": "two"},
+    ])
+    srv.start()
+    try:
+        async with make_client(db, endpoint=srv.endpoint) as (ai, _):
+            await ai.chat(IMAGE_MSG)
+            await ai.chat(IMAGE_MSG)  # must not re-probe the image
+        assert len(srv.requests) == 3  # 400 + retry, then straight text-only
+        for req in srv.requests[1:]:
+            assert "image_url" not in json.dumps(req["messages"])
+    finally:
+        srv.stop()
+
+
+async def test_chat_vision_recovery_when_images_accepted(db):
+    """After a re-probe, an accepted image request re-enables vision."""
+    srv = MockOpenAIServer(responses=[
+        {"status": 400, "error_message": VISION_400},
+        {"content": "text"},
+        {"content": "red"},
+    ])
+    srv.start()
+    try:
+        async with make_client(db, endpoint=srv.endpoint) as (ai, _):
+            await ai.chat(IMAGE_MSG)
+            assert ai._vision_unavailable is True
+            ai.reprobe_vision()  # what test_endpoint / settings changes do
+            res = await ai.chat(IMAGE_MSG)
+        assert res["content"] == "red"
+        assert ai._vision_unavailable is False
+        assert "image_url" in json.dumps(srv.requests[-1]["messages"])
+    finally:
+        srv.stop()
+
+
+async def test_test_endpoint_no_vision_encoder_ok_with_warning(db):
+    """Text works but the server cannot read images: test is OK, vision warns."""
+    srv = MockOpenAIServer(responses=[
+        {"content": "ok"},
+        {"status": 400, "error_message": VISION_400},
+    ])
+    srv.start()
+    try:
+        async with make_client(db) as (ai, _):
+            out = await ai.test_endpoint(srv.endpoint)
+        assert out["ok"] is True  # usable endpoint: text-only analysis works
+        assert out["visionTest"]["ok"] is False
+        assert out["visionTest"]["kind"] == "vision_unavailable"
+        assert "vision encoder" in out["visionTest"]["hint"]
+        assert ai._vision_unavailable is None  # re-probe happens on next chat
+    finally:
+        srv.stop()
+
+
+def test_vision_error_helpers():
+    assert _is_vision_error(AIUnavailable(f"HTTP 400: {VISION_400}")) is True
+    assert _is_vision_error(AIUnavailable("HTTP 400: bad model")) is False
+    assert _is_vision_error(AIUnavailable("HTTP 500: x")) is False
+    assert _is_vision_error(ValueError("x")) is False
+    assert _has_image_parts(IMAGE_MSG) is True
+    assert _has_image_parts([{"role": "user", "content": "hi"}]) is False
+    stripped = _strip_image_parts(IMAGE_MSG)
+    assert _has_image_parts(stripped) is False
+    assert "CURRENT frame:" in stripped[0]["content"]
+    assert "image omitted" in stripped[0]["content"]
+    # non-list content passes through untouched
+    same = _strip_image_parts([{"role": "user", "content": "hi"}])
+    assert same == [{"role": "user", "content": "hi"}]
 
 
 # ---------------------------------------------------------------------------

@@ -612,6 +612,14 @@ class TestSettingsEndpoints:
         r = await c.post("/api/settings/ai/test", json={})
         assert r.status_code == 422
 
+    async def test_ai_test_no_body_is_not_a_validation_error(self, auth_client):
+        """Regression: a bodyless POST used to 422 with FastAPI's
+        {"type": "missing", "loc": ["body"]} before reaching the route."""
+        _, c, _ = auth_client
+        r = await c.post("/api/settings/ai/test")
+        assert r.status_code == 422  # in-app: no endpoint configured
+        assert r.json()["detail"] == "endpoint required"
+
     async def test_ai_test_against_mock_server(self, auth_client, ai_server):
         _, c, _ = auth_client
         # two chat completions happen: the text probe, then the vision probe

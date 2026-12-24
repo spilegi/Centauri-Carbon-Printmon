@@ -103,4 +103,19 @@ describe('api client request building', () => {
     const headers = init.headers as Record<string, string>;
     expect(headers['Content-Type']).toBeUndefined();
   });
+
+  it('sends AI test form values as a JSON body', async () => {
+    const fetchMock = stubFetch(() => jsonResponse({ ok: true }));
+    await api.testAISettings({ endpoint: 'http://ai.test/v1', model: 'm1' });
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    expect(init.method).toBe('POST');
+    expect(init.body).toBe(JSON.stringify({ endpoint: 'http://ai.test/v1', model: 'm1' }));
+  });
+
+  it('sends an empty JSON body for testAISettings() with no arguments', async () => {
+    const fetchMock = stubFetch(() => jsonResponse({ ok: true }));
+    await api.testAISettings();
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    expect(init.body).toBe('{}');
+  });
 });

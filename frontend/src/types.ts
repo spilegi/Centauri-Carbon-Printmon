@@ -246,7 +246,7 @@ export interface AISettings {
   pauseConfidence: number;
   maxConcurrent: number;
   systemPrompt: string | null;
-  lastHealth: { ok: boolean; at: number | null; error: string | null };
+  lastHealth: { ok: boolean; at: number | null; error: string | null; vision?: boolean };
 }
 
 // PUT body: AISettings without lastHealth. The contract does not describe how
@@ -277,10 +277,17 @@ export interface ModelsResult {
   error?: string;
 }
 
+export interface AISettingsTestInput {
+  endpoint?: string;
+  apiKey?: string;
+  model?: string;
+  vision?: boolean;
+}
+
 export interface AISettingsTestResult {
   ok: boolean;
   models?: string[];
-  visionTest?: { ok: boolean; detail: string };
+  visionTest?: { ok: boolean; detail: string; kind?: string; hint?: string };
   latencyMs?: number;
   error?: string;
 }

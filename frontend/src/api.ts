@@ -2,6 +2,7 @@
 import type {
   AISettings,
   AISettingsInput,
+  AISettingsTestInput,
   AISettingsTestResult,
   AIStatRow,
   Baseline,
@@ -192,7 +193,10 @@ export const api = {
   // ---- AI settings ----
   getAISettings: () => get('/api/settings/ai') as Promise<AISettings>,
   putAISettings: (body: AISettingsInput) => put('/api/settings/ai', body) as Promise<AISettings>,
-  testAISettings: () => post('/api/settings/ai/test') as Promise<AISettingsTestResult>,
+  // Always sends a JSON body ({} when called bare) — the backend route
+  // accepts unsaved form values so users can test before saving.
+  testAISettings: (input?: AISettingsTestInput) =>
+    post('/api/settings/ai/test', input ?? {}) as Promise<AISettingsTestResult>,
   listModels: () => get('/api/settings/ai/models') as Promise<ModelsResult>,
   aiStats: (limit?: number) =>
     get(`/api/settings/ai/stats${qs({ limit })}`) as Promise<AIStatRow[]>,

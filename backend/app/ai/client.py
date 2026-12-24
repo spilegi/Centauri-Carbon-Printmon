@@ -28,6 +28,15 @@ log = get_component_logger("ai")
 
 JSON_BLOCK_RE = re.compile(r"\{.*\}", re.DOTALL)
 
+# Errors meaning the server cannot accept image input at all (e.g. a
+# llama.cpp-based server started without --mmproj). Detected in chat errors so
+# requests can degrade to text-only instead of failing outright.
+VISION_CAPABILITY_RE = re.compile(
+    r"vision encoder|multimodal|does not support (?:image|vision)|"
+    r"cannot read image|vision (?:input |support|capability)",
+    re.IGNORECASE,
+)
+
 
 class AIUnavailable(RuntimeError):
     pass
@@ -43,6 +52,9 @@ class AIClient:
         self._max_pending_factor = 4
         self._lock = asyncio.Lock()
         self.last_health: dict[str, Any] = {"ok": False, "at": None, "error": None}
+        # None = not probed yet; True = server rejected images (degrade to
+        # text-only); False = an image-bearing request succeeded.
+        self._vision_unavailable: bool | None = None
         self._http = httpx.AsyncClient(timeout=120.0)
 
     async def close(self) -> None:
@@ -63,7 +75,14 @@ class AIClient:
         cfg = await self._cfg()
         if not cfg.get("enabled") or not cfg.get("endpoint"):
             return {"ok": False, "at": self.last_health.get("at"), "error": "AI disabled"}
-        return dict(self.last_health)
+        h = dict(self.last_health)
+        if self._vision_unavailable:
+            h["vision"] = False  # running text-only: server has no vision encoder
+        return h
+
+    def reprobe_vision(self) -> None:
+        """Forget the vision-encoder probe result (e.g. after a settings change)."""
+        self._vision_unavailable = None
 
     # ------------------------------------------------------------------ discovery
     async def discover_models(self, endpoint: str | None = None, api_key: str | None = None) -> list[str]:
@@ -130,16 +149,38 @@ class AIClient:
                 self._pending += 1
                 try:
                     last_exc: Exception | None = None
+                    msgs = messages
+                    if self._vision_unavailable and _has_image_parts(msgs):
+                        msgs = _strip_image_parts(msgs)
                     for ep in endpoints:
-                        for attempt in range(2):
+                        attempt = 0
+                        while attempt < 2:
                             attempt_started = time.time()
                             try:
                                 return await self._chat_once(
-                                    ep["endpoint"], ep["key"], ep["model"], messages,
+                                    ep["endpoint"], ep["key"], ep["model"], msgs,
                                     temperature, max_tokens, timeout,
                                 )
                             except Exception as exc:  # noqa: BLE001
                                 last_exc = exc
+                                # A server without a vision encoder rejects any
+                                # image-bearing request with HTTP 400. Degrade
+                                # to text-only and retry immediately instead of
+                                # failing the call; remember the result so later
+                                # calls skip images up front.
+                                if (self._vision_unavailable is None
+                                        and _is_vision_error(exc)
+                                        and _has_image_parts(msgs)):
+                                    self._vision_unavailable = True
+                                    await self._record_stat(
+                                        ep["endpoint"], ep["model"], False,
+                                        (time.time() - attempt_started) * 1000,
+                                        None, None, error=str(exc)[:500])
+                                    log.warning("AI server has no vision "
+                                                "encoder; continuing with "
+                                                "text-only analysis")
+                                    msgs = _strip_image_parts(msgs)
+                                    continue
                                 # record every failed attempt so the stats UI
                                 # shows outages, not just successes
                                 await self._record_stat(
@@ -148,6 +189,7 @@ class AIClient:
                                     None, None, error=str(exc)[:500])
                                 if attempt == 0 and _is_transient(exc):
                                     await asyncio.sleep(1.0)
+                                    attempt += 1
                                     continue
                                 break
                     self.last_health = {"ok": False, "at": time.time(), "error": str(last_exc)}
@@ -194,6 +236,8 @@ class AIClient:
             "endpoint": endpoint,
         }
         self.last_health = {"ok": True, "at": time.time(), "error": None}
+        if _has_image_parts(messages):
+            self._vision_unavailable = False  # images accepted -> vision works
         await self._record_stat(endpoint, model, True, latency_ms,
                                 usage.get("prompt_tokens"), usage.get("completion_tokens"))
         return result
@@ -243,6 +287,7 @@ class AIClient:
                             vision: bool = True) -> dict:
         """Test an endpoint: connectivity, model list, optional real image input."""
         out: dict[str, Any] = {"ok": False, "endpoint": endpoint}
+        self.reprobe_vision()  # fresh test -> re-probe vision on later chats
         endpoint = endpoint.rstrip("/")
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         started = time.time()
@@ -278,7 +323,11 @@ class AIClient:
         if vision:
             vit = await self.vision_test(endpoint, api_key, target_model)
             out["visionTest"] = vit
-            out["ok"] = vit.get("ok", False)
+            # An endpoint that works for text but has no vision encoder is
+            # still usable — PrintGuard degrades to text-only analysis. Report
+            # the test as OK and surface vision as a warning instead of failing.
+            out["ok"] = (vit.get("ok", False)
+                         or vit.get("kind") == "vision_unavailable")
         else:
             out["ok"] = True
         out["latencyMs"] = round((time.time() - started) * 1000, 1)
@@ -323,8 +372,15 @@ class AIClient:
             return {"ok": False, "detail": str(exc)}
         latency = round((time.time() - started) * 1000, 1)
         if resp.status_code != 200:
-            return {"ok": False, "detail": f"HTTP {resp.status_code}: {resp.text[:200]}",
-                    "latencyMs": latency}
+            detail = f"HTTP {resp.status_code}: {resp.text[:200]}"
+            out: dict[str, Any] = {"ok": False, "detail": detail,
+                                   "latencyMs": latency}
+            if VISION_CAPABILITY_RE.search(detail):
+                out["kind"] = "vision_unavailable"
+                out["hint"] = ("The AI server cannot read images — restart it "
+                               "with the vision encoder (mmproj) enabled, or "
+                               "keep using text-only analysis.")
+            return out
         try:
             content = resp.json()["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError):
@@ -350,6 +406,47 @@ def _is_transient(exc: Exception) -> bool:
         msg = str(exc)
         return any(s in msg for s in ("HTTP 429", "HTTP 500", "HTTP 502", "HTTP 503", "HTTP 504"))
     return isinstance(exc, (httpx.TimeoutException, httpx.TransportError))
+
+
+def _is_vision_error(exc: Exception) -> bool:
+    """True when the failure means the server cannot accept images."""
+    if not isinstance(exc, AIUnavailable):
+        return False
+    return bool(VISION_CAPABILITY_RE.search(str(exc)))
+
+
+def _has_image_parts(messages: list[dict]) -> bool:
+    for m in messages:
+        content = m.get("content")
+        if isinstance(content, list) and any(
+            isinstance(p, dict) and p.get("type") == "image_url" for p in content
+        ):
+            return True
+    return False
+
+
+def _strip_image_parts(messages: list[dict]) -> list[dict]:
+    """Replace image parts with a short text note, keeping all text parts."""
+    out: list[dict] = []
+    for m in messages:
+        content = m.get("content")
+        if not isinstance(content, list):
+            out.append(m)
+            continue
+        texts: list[str] = []
+        had_image = False
+        for p in content:
+            if isinstance(p, dict) and p.get("type") == "image_url":
+                had_image = True
+            elif isinstance(p, dict):
+                texts.append(str(p.get("text", "")))
+        nm = dict(m)
+        if had_image:
+            texts.append("[image omitted: this AI server has no vision encoder]")
+        joined = "\n".join(t for t in texts if t.strip())
+        nm["content"] = joined or "(empty message)"
+        out.append(nm)
+    return out
 
 
 def _parse_json_object(text: str) -> dict | None:

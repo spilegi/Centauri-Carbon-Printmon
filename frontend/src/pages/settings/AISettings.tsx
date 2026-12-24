@@ -167,7 +167,13 @@ export function AISettingsPage() {
     setTestBusy(true);
     setTestResult(null);
     try {
-      setTestResult(await api.testAISettings());
+      // Test the *current form values*, not just the saved ones. Blank API
+      // key means "keep the stored key" (omitted); "Unset" sends "" explicitly.
+      setTestResult(await api.testAISettings({
+        endpoint: endpoint.trim() || undefined,
+        apiKey: clearApiKey ? '' : (apiKeyDraft || undefined),
+        model: model.trim() || undefined,
+      }));
     } catch (e) {
       setTestResult({ ok: false, error: e instanceof ApiError ? e.message : 'Test failed' });
     } finally {
@@ -210,6 +216,14 @@ export function AISettingsPage() {
               {health.ok ? 'OK' : health.at == null ? 'unknown' : 'failing'}
             </Badge>
             {health.error && <span className="small text-err"> {health.error}</span>}
+            {health.vision === false && (
+              <Badge
+                tone="warn"
+                title="The AI server has no vision encoder, so analysis runs text-only. Restart the AI server with vision (mmproj) enabled to restore image analysis."
+              >
+                vision off
+              </Badge>
+            )}
           </span>
           <Button variant="primary" loading={saveBusy} onClick={() => void save()} title="Save AI settings">
             Save changes
@@ -305,6 +319,9 @@ export function AISettingsPage() {
                 <Badge tone={testResult.visionTest.ok ? 'ok' : 'warn'} title={testResult.visionTest.detail}>
                   vision {testResult.visionTest.ok ? 'OK' : 'failed'}
                 </Badge>
+              )}
+              {testResult.visionTest?.hint && (
+                <span className="small muted"> {testResult.visionTest.hint}</span>
               )}
               {testResult.error && <span className="small text-err"> {testResult.error}</span>}
             </span>

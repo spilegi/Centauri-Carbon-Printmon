@@ -842,7 +842,8 @@ class MockOpenAIServer:
                     _time.sleep(delay)
                 status = spec.get("status", 200)
                 if status != 200:
-                    _send_json(self, status, {"error": {"message": "boom"}})
+                    _send_json(self, status, {"error": {
+                        "message": spec.get("error_message", "boom")}})
                     return
                 content = spec.get("content", "{}")
                 if "raw" in spec:  # malformed completion shape

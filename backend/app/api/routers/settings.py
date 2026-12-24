@@ -64,15 +64,18 @@ async def put_ai(body: dict, request: Request):
         patch.pop("fallbackApiKey", None)
     cfg = await store.update("ai", patch)
     ai_client = request.app.state.ai_client
+    if ai_client is not None:
+        ai_client.reprobe_vision()  # endpoint/key/model may have changed
     health = await ai_client.health() if ai_client else {"ok": False, "at": None, "error": None}
     return _ai_public(cfg, health)
 
 
 @router.post("/ai/test")
-async def test_ai(body: dict, request: Request):
+async def test_ai(request: Request, body: dict | None = None):
     ai_client = request.app.state.ai_client
     if ai_client is None:
         raise HTTPException(status_code=503, detail="AI client unavailable")
+    body = body or {}  # bodyless POSTs must not 422 on FastAPI validation
     endpoint = (body.get("endpoint") or "").strip()
     if not endpoint:
         raise HTTPException(status_code=422, detail="endpoint required")

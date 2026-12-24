@@ -132,7 +132,7 @@ class AIClient:
             raise AIUnavailable("no AI endpoint configured")
 
         temperature = cfg.get("temperature", 0.2) if temperature is None else temperature
-        max_tokens = cfg.get("maxTokens", 2000) if max_tokens is None else max_tokens
+        max_tokens = cfg.get("maxTokens", 4000) if max_tokens is None else max_tokens
         timeout = float(cfg.get("timeoutS", 60))
 
         max_concurrent = int(cfg.get("maxConcurrent", 2))

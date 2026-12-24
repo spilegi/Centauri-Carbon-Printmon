@@ -66,7 +66,7 @@ DEFAULT_AI: dict[str, Any] = {
     "fallbackModel": "",
     "timeoutS": 60.0,
     "temperature": 0.2,
-    "maxTokens": 2000,
+    "maxTokens": 4000,
     "analysisIntervalS": 120.0,
     "pauseConfidence": 0.75,
     "maxConcurrent": 2,

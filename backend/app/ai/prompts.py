@@ -29,6 +29,8 @@ Rules:
 - Judge physical print progression, not just motion. Head moving + no growth = suspect.
 - Lighting changes, shadows, reflections and camera angle limits are NOT failures.
 - If you cannot tell, return verdict "uncertain" with low confidence. Never overclaim.
+- Be brief: explanation is 1-2 sentences, at most 4 evidence items. Long output
+  risks being cut off before the JSON completes.
 - Respond with ONLY this JSON object, no prose:
 {ASSESSMENT_SCHEMA}"""
 

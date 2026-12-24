@@ -41,7 +41,7 @@ sudo systemctl restart printguard
 | `fallbackEndpoint` / `fallbackApiKey` / `fallbackModel` | `""` | Secondary endpoint tried when the primary fails transiently. |
 | `timeoutS` | `60` | Per-request timeout. |
 | `temperature` | `0.2` | Low temperature for deterministic structured output. |
-| `maxTokens` | `2000` | Response cap. Reasoning models spend part of it on internal reasoning — keep it ≥ 2000 or JSON assessments may truncate. |
+| `maxTokens` | `4000` | Response cap. Reasoning models spend part of it on internal reasoning — keep it ≥ 2000 or JSON assessments may truncate. |
 | `analysisIntervalS` | `120` | Minimum spacing between scheduled assessments. Event-driven assessments (new failure candidate) ignore this floor but respect the queue. |
 | `pauseConfidence` | `0.75` | AI corroboration only helps an auto-pause when combined confidence clears this bar (see §3 `pause.minConfidence`). |
 | `maxConcurrent` | `2` | Bounded in-flight requests. Extra requests queue briefly, then are **dropped** (backpressure — AI never blocks the engine). |
@@ -149,7 +149,7 @@ A conservative, proven-safe starting point:
   "enabled": true,
   "endpoint": "http://127.0.0.1:11434/v1",
   "model": "llava",                    // or any vision model you have
-  "timeoutS": 60, "temperature": 0.2, "maxTokens": 2000,
+  "timeoutS": 60, "temperature": 0.2, "maxTokens": 4000,
   "maxConcurrent": 2
 }
 ```

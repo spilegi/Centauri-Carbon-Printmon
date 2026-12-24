@@ -14,6 +14,18 @@ ASSESSMENT_SCHEMA = """{
   "evidence": ["<observation 1>", "<observation 2>"]
 }"""
 
+# The rules + JSON schema every assessment response must follow. Appended to
+# any configured system prompt so the model always sees the output contract,
+# even when the operator replaces the default persona text.
+ASSESSMENT_CONTRACT = f"""Rules:
+- Judge physical print progression, not just motion. Head moving + no growth = suspect.
+- Lighting changes, shadows, reflections and camera angle limits are NOT failures.
+- If you cannot tell, return verdict "uncertain" with low confidence. Never overclaim.
+- Be brief: explanation is 1-2 sentences, at most 4 evidence items. Long output
+  risks being cut off before the JSON completes.
+- Respond with ONLY this JSON object, no prose:
+{ASSESSMENT_SCHEMA}"""
+
 ASSESSMENT_PROMPT = f"""You are analyzing a 3D printer mid-print for silent extrusion failures and other \
 print problems. The printer keeps moving mechanically but may have stopped depositing filament \
 (tangle, jam, clog). You are advisory only; you cannot control the printer.
@@ -25,14 +37,7 @@ You will receive:
 - CV: computer-vision signal levels (0..1 severity per signal).
 - GCODE: expected print state (layer, extrusion expectations) when available.
 
-Rules:
-- Judge physical print progression, not just motion. Head moving + no growth = suspect.
-- Lighting changes, shadows, reflections and camera angle limits are NOT failures.
-- If you cannot tell, return verdict "uncertain" with low confidence. Never overclaim.
-- Be brief: explanation is 1-2 sentences, at most 4 evidence items. Long output
-  risks being cut off before the JSON completes.
-- Respond with ONLY this JSON object, no prose:
-{ASSESSMENT_SCHEMA}"""
+{ASSESSMENT_CONTRACT}"""
 
 TROUBLESHOOTER_PROMPT = """You are PrintGuard's troubleshooting assistant for FDM 3D printers. \
 You have read-only access to printer telemetry, webcam images, print/failure history, G-code \
@@ -74,7 +79,13 @@ def build_assessment_messages(
         "type": "text",
         "text": "Context:\n" + json.dumps(context, default=str)[:8000],
     })
+    # The output contract (rules + JSON schema) must always reach the model —
+    # a configured system prompt may replace the persona text but never the
+    # schema, or responses come back with missing/renamed keys.
+    sys_text = (system_prompt or "").strip()
+    system_content = ((sys_text + "\n\n" + ASSESSMENT_CONTRACT) if sys_text
+                      else ASSESSMENT_PROMPT)
     return [
-        {"role": "system", "content": system_prompt},
+        {"role": "system", "content": system_content},
         {"role": "user", "content": user_content},
     ]

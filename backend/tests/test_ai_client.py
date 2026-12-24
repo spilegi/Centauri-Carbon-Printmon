@@ -25,6 +25,11 @@ from app.ai.client import (
     _parse_json_object,
     _strip_image_parts,
 )
+from app.ai.prompts import (
+    ASSESSMENT_CONTRACT,
+    ASSESSMENT_PROMPT,
+    build_assessment_messages,
+)
 from app.db import Database
 
 from conftest import MockOpenAIServer
@@ -414,6 +419,36 @@ async def test_assess_repair_retry(db, ai_server):
                                       "content": "Sorry, I cannot help with that."}
     assert second["messages"][-1]["content"] == (
         "Respond with ONLY the JSON object, nothing else.")
+
+
+def test_assessment_messages_always_carry_the_schema():
+    """The JSON contract must reach the model even with a custom persona —
+    otherwise responses come back with missing/renamed keys (empty
+    explanation/evidence seen in the field)."""
+    msgs = build_assessment_messages(None, [], {"state": "printing"},
+                                     None, None, None, "")
+    assert msgs[0]["content"] == ASSESSMENT_PROMPT
+    assert '"verdict"' in msgs[0]["content"]
+
+    msgs = build_assessment_messages(None, [], {}, None, None, None,
+                                     "Custom persona.")
+    assert msgs[0]["content"].startswith("Custom persona.")
+    assert ASSESSMENT_CONTRACT in msgs[0]["content"]
+    assert '"evidence"' in msgs[0]["content"]
+
+
+async def test_assess_does_not_duplicate_system_message(db, ai_server):
+    """build_assessment_messages already includes the system message;
+    assess() must not prepend a second one."""
+    ai_server.responses = [{"content": '{"verdict": "normal"}'}]
+    msgs = [{"role": "system", "content": "persona + contract"},
+            {"role": "user", "content": "x"}]
+    async with make_client(db, endpoint=ai_server.endpoint) as (ai, _):
+        await ai.assess(msgs)
+    systems = [m for m in ai_server.requests[0]["messages"]
+               if m["role"] == "system"]
+    assert len(systems) == 1
+    assert systems[0]["content"] == "persona + contract"
 
 
 async def test_assess_garbage_twice_raises(db, ai_server):

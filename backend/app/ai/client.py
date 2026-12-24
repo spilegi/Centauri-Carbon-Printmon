@@ -272,8 +272,12 @@ class AIClient:
     ) -> dict:
         """Request a structured JSON assessment. Returns validated dict or raises."""
         cfg = await self._cfg()
-        sys_prompt = system_prompt or cfg.get("systemPrompt") or ""
-        msgs = [{"role": "system", "content": sys_prompt}] + list(messages)
+        msgs = list(messages)
+        if not (msgs and msgs[0].get("role") == "system"):
+            # callers that built messages via build_assessment_messages already
+            # carry their (contract-aware) system message — never duplicate it
+            sys_prompt = system_prompt or cfg.get("systemPrompt") or ""
+            msgs.insert(0, {"role": "system", "content": sys_prompt})
         result = await self.chat(msgs, model=model)
         parsed = _parse_json_object(result["content"])
         if parsed is None:

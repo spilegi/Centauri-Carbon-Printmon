@@ -132,7 +132,7 @@ class AIClient:
             raise AIUnavailable("no AI endpoint configured")
 
         temperature = cfg.get("temperature", 0.2) if temperature is None else temperature
-        max_tokens = cfg.get("maxTokens", 700) if max_tokens is None else max_tokens
+        max_tokens = cfg.get("maxTokens", 2000) if max_tokens is None else max_tokens
         timeout = float(cfg.get("timeoutS", 60))
 
         max_concurrent = int(cfg.get("maxConcurrent", 2))
@@ -224,6 +224,12 @@ class AIClient:
             content = data["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError) as exc:
             raise AIUnavailable(f"malformed completion response: {str(data)[:200]}") from exc
+        choices = data.get("choices") or [{}]
+        if isinstance(choices[0], dict) and choices[0].get("finish_reason") == "length":
+            # reasoning models can burn the whole budget before emitting JSON
+            log.warning("AI response truncated at max_tokens=%s — raise the "
+                        "limit in AI settings if assessments keep failing "
+                        "to parse", max_tokens)
         usage = data.get("usage") or {}
         result = {
             "content": content,

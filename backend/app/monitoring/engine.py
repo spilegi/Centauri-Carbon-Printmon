@@ -116,6 +116,8 @@ class PrinterWorker:
         self.latest_cv: dict | None = None
         self.latest_ai: dict | None = None
         self.ai_error: str | None = None
+        # rate limiting for unscheduled AI ticks (see _ai_cooldown_ok)
+        self._last_ai_tick_at: float = 0.0
         self._area0: float | None = None
         self._progress0: float | None = None
         self._area_per_pct: float | None = None
@@ -255,6 +257,7 @@ class PrinterWorker:
                     if self._ai and (await self._settings()).get("ai", {}).get("enabled", True):
                         if now - last_ai >= ai_interval:
                             last_ai = now
+                            self._last_ai_tick_at = now
                             asyncio.create_task(self._ai_tick(state, scheduled=True))
             except asyncio.CancelledError:
                 raise
@@ -578,8 +581,16 @@ class PrinterWorker:
             self._last_progress = state.print.progress_pct
             self._last_progress_at = now_ts
 
-        # event-driven AI on hard anomalies
-        if (assessment.frozen or assessment.signals.get("dispersed", 0) > 0.5) and self._ai:
+        # event-driven AI on hard anomalies. Only meaningful while a job is
+        # running (an idle camera is legitimately static), and rate-limited:
+        # a persistently frozen scene must not queue a request every CV tick.
+        job_active = bool(state and state.print.state in (
+            PrintState.PRINTING, PrintState.PAUSED, PrintState.PAUSING,
+            PrintState.RESUMING))
+        if (job_active and self._ai
+                and (assessment.frozen
+                     or assessment.signals.get("dispersed", 0) > 0.5)
+                and self._ai_cooldown_ok(60.0)):
             asyncio.create_task(self._ai_tick(state, scheduled=False))
 
     def _expected_area_rate(self, state) -> float | None:
@@ -620,6 +631,7 @@ class PrinterWorker:
                 and (self.latest_ai is None
                      or now - self.latest_ai.get("at", 0) > 30
                      or self.latest_ai.get("category") != cand.category)
+                and self._ai_cooldown_ok(30.0)
             ):
                 asyncio.create_task(self._ai_tick(state, scheduled=False, hint=cand.category))
 
@@ -809,6 +821,19 @@ class PrinterWorker:
         return None  # timed out: report actual status rather than guessing
 
     # ------------------------------------------------------------------ AI
+    def _ai_cooldown_ok(self, min_gap_s: float) -> bool:
+        """Rate-limit unscheduled AI ticks; a True result consumes the window.
+
+        Without this, a persistently frozen camera (or a run of failing
+        assessments, which never populate latest_ai) would spawn a request on
+        every CV/candidate tick and permanently saturate the AI queue.
+        """
+        now = time.time()
+        if now - self._last_ai_tick_at < min_gap_s:
+            return False
+        self._last_ai_tick_at = now
+        return True
+
     async def _ai_tick(self, state, scheduled: bool, hint: str | None = None) -> None:
         if self._ai is None:
             return

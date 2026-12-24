@@ -24,7 +24,7 @@ def _ai_public(cfg: dict, health: dict) -> dict:
         "fallbackModel": cfg.get("fallbackModel") or None,
         "timeoutS": cfg.get("timeoutS", 60.0),
         "temperature": cfg.get("temperature", 0.2),
-        "maxTokens": cfg.get("maxTokens", 700),
+        "maxTokens": cfg.get("maxTokens", 2000),
         "analysisIntervalS": cfg.get("analysisIntervalS", 120.0),
         "pauseConfidence": cfg.get("pauseConfidence", 0.75),
         "maxConcurrent": cfg.get("maxConcurrent", 2),
